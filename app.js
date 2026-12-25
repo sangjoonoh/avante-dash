@@ -270,13 +270,25 @@ function setSim(on) {
 
 /* ---------- 카메라 ---------- */
 let camStream = null;
+// ?vid=영상주소 → 카메라 대신 영상 파일로 테스트 (블랙박스·충돌경고 가상 테스트용)
+const TEST_VID = new URLSearchParams(location.search).get('vid');
+// 카메라 스트림 하나를 카메라 화면·블랙박스·충돌경고가 같이 씀
+async function acquireCam(deviceId) {
+  const cur = camStream && camStream.active && camStream.getVideoTracks()[0].getSettings().deviceId;
+  if (cur && (!deviceId || cur === deviceId)) return camStream;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('이 환경에서는 카메라를 쓸 수 없습니다 (HTTPS 필요)');
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  const v = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'environment' };
+  camStream = await navigator.mediaDevices.getUserMedia({ video: { ...v, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  window.dispatchEvent(new Event('camchange'));
+  return camStream;
+}
 async function openCam(deviceId) {
   const msg = $('cam-msg');
   msg.textContent = '카메라 연결 중…';
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = '이 환경에서는 카메라를 쓸 수 없습니다 (HTTPS 필요)'; return; }
+  if (TEST_VID) { const v = $('video'); if (!v.src) { v.crossOrigin = 'anonymous'; v.loop = true; v.src = TEST_VID; } v.play().catch(() => {}); msg.textContent = ''; return; }
   try {
-    if (camStream) camStream.getTracks().forEach(t => t.stop());
-    camStream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'environment' }, audio: false });
+    await acquireCam(deviceId);
     $('video').srcObject = camStream; msg.textContent = '';
     const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
     const sel = $('cam-select'); const cur = camStream.getVideoTracks()[0].getSettings().deviceId;
@@ -286,7 +298,12 @@ async function openCam(deviceId) {
     msg.textContent = '카메라를 열 수 없습니다: ' + e.message + '\n\n※ 순정/AHD 후방카메라는 헤드유닛이 후진 기어에서 자동으로 띄웁니다.\n이 화면은 USB(UVC) 카메라용입니다.';
   }
 }
-function closeCam() { if (camStream) camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+// 화면만 닫음. 블랙박스/충돌경고가 켜져 있으면 카메라는 계속 동작
+function closeCam() {
+  $('video').srcObject = null;
+  if (window.Vision && Vision.busy()) return;
+  if (camStream) camStream.getTracks().forEach(t => t.stop()); camStream = null;
+}
 
 /* ---------- 화면 전환 ---------- */
 function show(view) {
