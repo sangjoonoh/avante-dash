@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Avante Dash</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <!-- 왼쪽: 차량 상태 패널 (테슬라 모델3 스타일) -->
+  <section id="left">
+    <div class="topline">
+      <span id="clock">--:--</span>
+      <span class="chips">
+        <span id="chip-obd" class="chip off" title="OBD 연결 상태">OBD</span>
+        <span id="chip-gps" class="chip off" title="GPS 상태">GPS</span>
+        <span id="chip-sim" class="chip sim hidden">SIM</span>
+      </span>
+    </div>
+
+    <div class="gearrow" id="gearrow">
+      <span data-g="P">P</span><span data-g="R">R</span><span data-g="N">N</span><span data-g="D">D</span>
+    </div>
+
+    <div class="speedbox">
+      <div id="speed">0</div>
+      <div class="unit">km/h <span id="speed-src" class="src">—</span></div>
+    </div>
+
+    <div class="rpm">
+      <div class="rpmbar"><div id="rpmfill"></div><div class="redline"></div></div>
+      <div class="rpmlabel"><span id="rpm">0</span> rpm</div>
+    </div>
+
+    <div class="carwrap">
+      <svg id="car" viewBox="0 0 200 360" aria-label="차량">
+        <defs>
+          <linearGradient id="body" x1="0" x2="1">
+            <stop offset="0" stop-color="#3a3f47"/><stop offset=".5" stop-color="#5b626d"/><stop offset="1" stop-color="#3a3f47"/>
+          </linearGradient>
+        </defs>
+        <rect x="18" y="30" width="16" height="50" rx="6" class="tire"/>
+        <rect x="166" y="30" width="16" height="50" rx="6" class="tire"/>
+        <rect x="18" y="265" width="16" height="50" rx="6" class="tire"/>
+        <rect x="166" y="265" width="16" height="50" rx="6" class="tire"/>
+        <path d="M60 10 Q100 0 140 10 Q172 22 176 70 L178 290 Q176 340 140 350 Q100 358 60 350 Q24 340 22 290 L24 70 Q28 22 60 10Z" fill="url(#body)"/>
+        <path d="M48 105 Q100 85 152 105 L144 150 Q100 140 56 150Z" class="glass"/>
+        <rect x="56" y="155" width="88" height="95" rx="10" fill="#2c3037"/>
+        <path d="M56 255 Q100 262 144 255 L150 300 Q100 312 50 300Z" class="glass"/>
+        <path id="lights-front" d="M44 22 L70 14 M156 22 L130 14" class="hl"/>
+        <path id="lights-rear" d="M46 342 L72 349 M154 342 L128 349" class="tl"/>
+      </svg>
+      <div id="warn" class="warn hidden"></div>
+    </div>
+
+    <div class="grid">
+      <div class="cell"><b id="g-coolant">--</b><span>냉각수 °C</span></div>
+      <div class="cell"><b id="g-volt">--</b><span>배터리 V</span></div>
+      <div class="cell"><b id="g-inst">--</b><span>순간연비 km/L</span></div>
+      <div class="cell"><b id="g-avg">--</b><span>평균연비 km/L</span></div>
+      <div class="cell"><b id="g-thr">--</b><span>스로틀 %</span></div>
+      <div class="cell"><b id="g-load">--</b><span>엔진부하 %</span></div>
+    </div>
+
+    <div class="trip">
+      <span>주행 <b id="t-dist">0.0</b> km</span>
+      <span>시간 <b id="t-time">0:00</b></span>
+      <span>사용 <b id="t-fuel">0.00</b> L</span>
+      <button id="t-reset" class="mini">초기화</button>
+    </div>
+  </section>
+
+  <!-- 오른쪽: 지도 / 카메라 / 설정 -->
+  <section id="right">
+    <div id="map"></div>
+    <div id="map-fallback" class="hidden">지도를 불러오지 못했습니다 (인터넷 연결 확인)</div>
+    <button id="recenter" class="fab" title="현재 위치로">◎</button>
+
+    <div id="cam" class="panel hidden">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="camtools">
+        <select id="cam-select"></select>
+        <button id="cam-mirror" class="mini">좌우반전</button>
+        <button id="cam-guide" class="mini">가이드선</button>
+        <button id="cam-close" class="mini">닫기</button>
+      </div>
+      <svg id="guides" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <path d="M22 100 L38 45" class="gl r"/><path d="M78 100 L62 45" class="gl r"/>
+        <path d="M30 72 L70 72" class="gl y"/><path d="M35 55 L65 55" class="gl g"/>
+      </svg>
+      <div id="cam-msg" class="cammsg"></div>
+    </div>
+
+    <div id="settings" class="panel hidden">
+      <h2>설정</h2>
+      <div class="row">
+        <div><b>OBD-II 블루투스 연결</b><small>ELM327 BLE 동글 (Vgate iCar Pro BLE, OBDLink CX 등)</small></div>
+        <button id="btn-obd">연결</button>
+      </div>
+      <div class="row">
+        <div><b>시뮬레이션 모드</b><small>차 없이 가상 주행 데이터로 화면 테스트</small></div>
+        <label class="sw"><input type="checkbox" id="sw-sim"><span></span></label>
+      </div>
+      <div class="row">
+        <div><b>GPS 위치 사용</b><small>지도 추적 + OBD 없을 때 속도 표시</small></div>
+        <button id="btn-gps">켜기</button>
+      </div>
+      <div class="row">
+        <div><b>야간 지도</b><small>어두운 지도 타일</small></div>
+        <label class="sw"><input type="checkbox" id="sw-dark" checked><span></span></label>
+      </div>
+      <div class="row">
+        <div><b>전체화면</b><small>상단바 숨김</small></div>
+        <button id="btn-fs">전체화면</button>
+      </div>
+      <div class="row">
+        <div><b>배기량 (연비 계산용)</b><small>더 뉴 아반떼(2019) 스마트스트림 G1.6 = 1.598 L · 구형 감마 1.6 = 1.591 L</small></div>
+        <input id="in-disp" type="number" step="0.001" value="1.598">
+      </div>
+      <div class="row">
+        <div><b>연비 보정 (주유 후)</b><small>트립 초기화 → 주행 → 가득 주유한 실제 L 입력 → 보정. 현재 계수 <span id="cal-now">1.00</span></small></div>
+        <span><input id="in-fuel" type="number" step="0.1" placeholder="주유 L"> <button id="btn-cal">보정</button></span>
+      </div>
+      <pre id="log"></pre>
+      <button id="set-close" class="mini">닫기</button>
+    </div>
+  </section>
+
+  <!-- 하단 독 -->
+  <nav id="dock">
+    <button data-act="map" class="on">🗺<span>지도</span></button>
+    <button data-act="cam">📷<span>카메라</span></button>
+    <a data-app="tmap" href="intent://#Intent;package=com.skt.tmap.ku;end">🧭<span>T맵</span></a>
+    <a data-app="kakao" href="intent://#Intent;package=com.locnall.KimGiSa;end">🚗<span>카카오내비</span></a>
+    <a data-app="music" href="intent://#Intent;package=com.google.android.apps.youtube.music;end">🎵<span>음악</span></a>
+    <div class="spacer"></div>
+    <div class="dockinfo"><div><span id="d-iat">--</span>°</div><small>흡기온도</small></div>
+    <button data-act="settings">⚙<span>설정</span></button>
+  </nav>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
